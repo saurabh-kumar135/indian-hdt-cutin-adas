@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, List, Tuple
@@ -64,11 +65,12 @@ class RiskConfig:
     # HDT-aware TTC-proxy & cut-in parameters
     history_len: int = 8
     min_close_height_ratio: float = 0.13
-    growth_rate_high: float = 0.22     # relative bbox height growth / sec
     growth_rate_caution: float = 0.08
     lateral_entry_min_h: float = 0.10
     lateral_speed_thresh: float = 0.08 # normalized frame width / sec toward center
-    ttc_high_sec: float = 3.0
+    ttc_high_sec: float = 3.0          # HIGH closing: growth_rate >= 1 / ttc_high_sec
+    min_fit_points: int = 3            # samples needed before trusting a growth fit
+    max_track_gap: int = 3             # reset track state after a longer gap (frames)
     min_persist_frames: int = 3
     cooldown_frames: int = 12
 
@@ -81,6 +83,9 @@ class TrackRiskState:
     high_streak: int = 0
     alert_active: bool = False
     last_alert_frame: int = -10_000
+    last_seen_frame: int = -10_000
+    last_reason: str = "none"
+    cutin_frame: int = -10_000
 
 
 def point_in_corridor(
@@ -127,6 +132,67 @@ def evaluate_naive_proximity(
     )
 
 
+def _get_state(states: Dict[int, TrackRiskState], track_id: int, frame_idx: int, cfg: RiskConfig) -> TrackRiskState:
+    """Fetch per-track state, resetting stale evidence after a tracking gap (cooldown is kept)."""
+    st = states.get(track_id)
+    if st is None:
+        st = states[track_id] = TrackRiskState(history=deque(maxlen=cfg.history_len))
+    elif frame_idx - st.last_seen_frame > cfg.max_track_gap:
+        st.history.clear()
+        st.high_streak = 0
+        st.alert_active = False
+        st.last_reason = "none"
+        st.cutin_frame = -10_000
+    st.last_seen_frame = frame_idx
+    return st
+
+
+def _step_persistence(st: TrackRiskState, raw_high: bool, cfg: RiskConfig) -> None:
+    """Shared persistence / hysteresis state machine (streak capped)."""
+    if raw_high:
+        st.high_streak = min(st.high_streak + 1, cfg.min_persist_frames + 1)
+    else:
+        st.high_streak = max(0, st.high_streak - 1)
+
+    if st.high_streak >= cfg.min_persist_frames:
+        st.alert_active = True
+    elif st.high_streak == 0:
+        st.alert_active = False
+
+
+def fit_growth_rate(samples: List[Tuple[float, float]]) -> float:
+    """Least-squares slope of ln(bbox height) against time (s): relative growth per second."""
+    n = len(samples)
+    t_mean = sum(t for t, _ in samples) / n
+    y = [math.log(h) for _, h in samples]
+    y_mean = sum(y) / n
+    den = sum((t - t_mean) ** 2 for t, _ in samples)
+    if den <= 0:
+        return 0.0
+    return sum((t - t_mean) * (v - y_mean) for (t, _), v in zip(samples, y)) / den
+
+
+class CorridorOnlyEvaluator:
+    """Ablation baseline: same trapezoid and persistence, no TTC or cut-in check.
+
+    Uses the loosest height floor of the kinematic filter (lateral_entry_min_h),
+    so the kinematic filter's raw triggers are a subset of this baseline's.
+    """
+
+    def __init__(self, cfg: RiskConfig | None = None) -> None:
+        self.cfg = cfg or RiskConfig()
+        self.states: Dict[int, TrackRiskState] = {}
+
+    def update(self, det: Detection, frame_idx: int, frame_w: int, frame_h: int) -> bool:
+        st = _get_state(self.states, det.track_id, frame_idx, self.cfg)
+        in_corridor = point_in_corridor(
+            det.cx / max(frame_w, 1), det.y2 / max(frame_h, 1), self.cfg
+        )
+        raw = in_corridor and det.height / max(frame_h, 1) >= self.cfg.lateral_entry_min_h
+        _step_persistence(st, raw, self.cfg)
+        return st.alert_active
+
+
 class HDTCutInEvaluator:
     """HDT-aware cut-in & closing-rate risk filter with persistence and cooldown."""
 
@@ -148,38 +214,57 @@ class HDTCutInEvaluator:
         h_ratio = det.height / max(frame_h, 1)
         in_corridor = point_in_corridor(x_norm, y_norm, self.cfg)
 
-        st = self.states.get(det.track_id)
-        if st is None:
-            st = TrackRiskState(history=deque(maxlen=self.cfg.history_len))
-            self.states[det.track_id] = st
+        st = _get_state(self.states, det.track_id, frame_idx, self.cfg)
 
         growth_rate = 0.0
         ttc_proxy = float("inf")
         lateral_inward_speed = 0.0
         entered_corridor = False
+        crossed_center = False
+        max_h_jump = 0.0
 
         if st.history:
-            prev_frame, prev_x, prev_y, prev_h, prev_in = st.history[0]
-            dt = (frame_idx - prev_frame) / fps
-            if dt > 1e-4 and prev_h > 1e-4:
-                growth_rate = (h_ratio - prev_h) / (prev_h * dt)
-                if growth_rate > 0.01:
-                    ttc_proxy = 1.0 / growth_rate
-                lateral_inward_speed = (abs(prev_x - 0.5) - abs(x_norm - 0.5)) / dt
-                entered_corridor = (not prev_in) and in_corridor
+            ref_frame, ref_x, _, _, _ = st.history[0]
+            prev_in = st.history[-1][4]
+            entered_corridor = (not prev_in) and in_corridor
+            dt = (frame_idx - ref_frame) / fps
+            if dt > 1e-4:
+                crossed_center = (ref_x - 0.5) * (x_norm - 0.5) < 0
+                if crossed_center:
+                    lateral_inward_speed = abs(x_norm - ref_x) / dt
+                else:
+                    lateral_inward_speed = (abs(ref_x - 0.5) - abs(x_norm - 0.5)) / dt
 
         st.history.append((frame_idx, x_norm, y_norm, h_ratio, in_corridor))
+
+        samples = [(f / fps, h) for f, _, _, h, _ in st.history if h > 1e-4]
+        if len(samples) >= self.cfg.min_fit_points:
+            growth_rate = fit_growth_rate(samples)
+            if growth_rate > 0.01:
+                ttc_proxy = 1.0 / growth_rate
+        heights = [h for _, _, _, h, _ in st.history]
+        for a, b in zip(heights, heights[1:]):
+            if a > 1e-4:
+                max_h_jump = max(max_h_jump, (b - a) / a)
+
+        # A cut-in (corridor entry or centreline crossing) is a one-frame event;
+        # remember it for history_len frames so persistence can confirm it.
+        if (entered_corridor or (crossed_center and in_corridor)) and (
+            lateral_inward_speed >= self.cfg.lateral_speed_thresh
+        ):
+            st.cutin_frame = frame_idx
+        recent_cutin = in_corridor and frame_idx - st.cutin_frame < self.cfg.history_len
 
         # HDT-aware logic: distinguish real closing/cut-in from steady close traffic
         is_closing_fast = (
             in_corridor
             and h_ratio >= self.cfg.min_close_height_ratio
-            and (growth_rate >= self.cfg.growth_rate_high or ttc_proxy <= self.cfg.ttc_high_sec)
+            and growth_rate >= 1.0 / self.cfg.ttc_high_sec
         )
         is_lateral_cutin = (
             h_ratio >= self.cfg.lateral_entry_min_h
             and (
-                (entered_corridor and lateral_inward_speed >= self.cfg.lateral_speed_thresh)
+                recent_cutin
                 or (
                     in_corridor
                     and lateral_inward_speed >= self.cfg.lateral_speed_thresh * 1.4
@@ -188,16 +273,8 @@ class HDTCutInEvaluator:
             )
         )
 
-        raw_high = is_closing_fast or is_lateral_cutin
-        if raw_high:
-            st.high_streak += 1
-        else:
-            st.high_streak = max(0, st.high_streak - 1)
-
-        if st.high_streak >= self.cfg.min_persist_frames:
-            st.alert_active = True
-        elif st.high_streak == 0:
-            st.alert_active = False
+        was_active = st.alert_active
+        _step_persistence(st, is_closing_fast or is_lateral_cutin, self.cfg)
 
         new_alert_event = False
         if st.alert_active and (frame_idx - st.last_alert_frame) >= self.cfg.cooldown_frames:
@@ -218,6 +295,11 @@ class HDTCutInEvaluator:
             reason = "closing_fast"
         elif is_lateral_cutin:
             reason = "lateral_cutin"
+
+        if reason != "none":
+            st.last_reason = reason
+        elif severity == "HIGH":
+            reason = st.last_reason  # hysteresis decay keeps the triggering reason
         elif severity == "CAUTION":
             reason = "approaching"
 
@@ -225,6 +307,8 @@ class HDTCutInEvaluator:
             "severity": severity,
             "hdt_alert_active": st.alert_active,
             "hdt_new_event": new_alert_event,
+            "high_onset": st.alert_active and not was_active,
+            "max_h_jump": round(max_h_jump, 4),
             "in_corridor": in_corridor,
             "entered_corridor": entered_corridor,
             "h_ratio": round(h_ratio, 4),

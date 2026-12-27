@@ -1,19 +1,48 @@
 {
   "video": "data/sample_indian_traffic.mp4",
   "model": "yolov8s.pt",
+  "conf_threshold": 0.3,
   "frames_processed": 426,
   "effective_fps": 15.0,
   "duration_sec": 28.4,
-  "naive_alert_events": 1,
-  "hdt_alert_events": 75,
-  "naive_alerts_per_min": 2.11,
-  "hdt_alerts_per_min": 158.45,
-  "naive_active_alert_frames": 426,
-  "hdt_active_alert_frames": 325,
-  "naive_obj_alert_frames": 1608,
-  "hdt_obj_alert_frames": 566,
-  "obj_alert_frame_reduction_pct": 64.8,
-  "active_alert_frame_reduction_pct": 23.7,
+  "methods": {
+    "naive": {
+      "label": "Naive Proximity",
+      "events": 1,
+      "events_per_min": 2.11,
+      "active_frames": 426,
+      "active_frames_pct": 100.0,
+      "obj_alert_frames": 1608
+    },
+    "corridor_only": {
+      "label": "Corridor-Only",
+      "events": 1,
+      "events_per_min": 2.11,
+      "active_frames": 424,
+      "active_frames_pct": 99.5,
+      "obj_alert_frames": 1525
+    },
+    "corridor_kinematics": {
+      "label": "Corridor + Kinematics",
+      "events": 8,
+      "events_per_min": 16.9,
+      "active_frames": 359,
+      "active_frames_pct": 84.3,
+      "obj_alert_frames": 738
+    }
+  },
+  "failure_telemetry": {
+    "short_track_pct": 44.7,
+    "short_tracks": 96,
+    "total_tracks": 215,
+    "bbox_spike_high_pct": 1.6,
+    "bbox_spike_high_triggers": 1,
+    "high_triggers": 61,
+    "low_conf_detection_pct": 10.9,
+    "low_conf_detections": 466,
+    "total_detections": 4274,
+    "untracked_boxes_skipped": 0
+  },
   "class_detection_counts": {
     "bus": 735,
     "person": 1671,
@@ -22,5 +51,5 @@
     "motorcycle": 267,
     "bicycle": 2
   },
-  "total_logged_rows": 1652
+  "total_logged_rows": 1986
 }

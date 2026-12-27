@@ -3,16 +3,19 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import shutil
 from pathlib import Path
 from typing import List
 
 import cv2
 import matplotlib.pyplot as plt
 import numpy as np
+from PIL import Image
 from ultralytics import YOLO
 
 from risk_logic import (
     ROAD_CLASSES,
+    CorridorOnlyEvaluator,
     Detection,
     HDTCutInEvaluator,
     RiskConfig,
@@ -25,6 +28,32 @@ COLOR_SAFE = (80, 200, 120)
 COLOR_CAUTION = (0, 200, 255)
 COLOR_HIGH = (40, 40, 240)
 COLOR_NAIVE = (0, 140, 255)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LOW_CONF = 0.45
+SHORT_TRACK_FRAMES = 5
+SPIKE_JUMP = 0.35
+METHODS = [
+    ("naive", "Naive Proximity", "#f97316"),
+    ("corridor_only", "Corridor-Only", "#7c3aed"),
+    ("corridor_kinematics", "Corridor + Kinematics", "#dc2626"),
+]
+
+
+class EpisodeCounter:
+    """Frame-level rising-edge alert episodes with cooldown; identical for every method."""
+
+    def __init__(self, cooldown_frames: int) -> None:
+        self.cooldown = cooldown_frames
+        self.prev_on = False
+        self.last_event = -10_000
+        self.events = 0
+
+    def step(self, on: bool, frame_idx: int) -> None:
+        if on and not self.prev_on and frame_idx - self.last_event >= self.cooldown:
+            self.events += 1
+            self.last_event = frame_idx
+        self.prev_on = on
 
 
 def draw_panel_overlay(
@@ -70,54 +99,31 @@ def draw_panel_overlay(
 
 
 def make_alerts_chart(
-    times: List[float],
-    naive_flags: List[int],
-    hdt_flags: List[int],
-    naive_obj_frames: int,
-    hdt_obj_frames: int,
-    total_frames: int,
-    out_path: Path,
+    times: List[float], flags: dict, methods: dict, out_path: Path
 ) -> None:
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10.5, 6.2), gridspec_kw={"height_ratios": [2.1, 1.4]})
-    fig.patch.set_facecolor("#ffffff")
-
-    ax1.fill_between(times, naive_flags, step="post", alpha=0.42, color="#f97316", label="Naive Proximity Alert Active")
-    ax1.fill_between(times, [x * 0.65 for x in hdt_flags], step="post", alpha=0.82, color="#dc2626", label="HDT-Aware HIGH Alert Active")
-    ax1.set_ylim(-0.05, 1.15)
-    ax1.set_yticks([0, 1])
-    ax1.set_yticklabels(["Clear", "Alert"])
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10.5, 7), gridspec_kw={"height_ratios": [1.6, 1.4]})
+    for lane, (key, label, color) in enumerate(reversed(METHODS)):
+        ax1.fill_between(times, lane, [lane + 0.8 * v for v in flags[key]], step="post", color=color)
+    ax1.set_yticks([0.4, 1.4, 2.4])
+    ax1.set_yticklabels([m[1] for m in reversed(METHODS)])
+    ax1.set_ylim(-0.1, 3.0)
     ax1.set_xlabel("Time (seconds)")
-    ax1.set_title("Frame-by-Frame Alert Timeline: Naive Proximity vs. HDT-Aware Cut-In Filter", fontweight="bold")
-    ax1.legend(loc="upper right", frameon=True)
-    ax1.grid(axis="x", linestyle="--", alpha=0.4)
+    ax1.set_title("Alert-active frames: 3-way ablation", fontweight="bold")
 
-    naive_pct = 100.0 * sum(naive_flags) / max(total_frames, 1)
-    hdt_pct = 100.0 * sum(hdt_flags) / max(total_frames, 1)
-    pct_reduction = 100.0 * (sum(naive_flags) - sum(hdt_flags)) / max(sum(naive_flags), 1)
-    obj_reduction = 100.0 * (naive_obj_frames - hdt_obj_frames) / max(naive_obj_frames, 1)
-
-    labels = ["Naive Proximity\n(Baseline)", "HDT-Aware Filter\n(TTC-proxy + Corridor)"]
-    vals = [naive_pct, hdt_pct]
-    bars = ax2.bar(labels, vals, color=["#f97316", "#2563eb"], width=0.46)
-    ax2.set_ylabel("Active Alert Frames (%)")
-    ax2.set_title(
-        f"Apples-to-Apples Alert Burden  |  Frame Reduction: {pct_reduction:.1f}%  |  Alerting Object-Frames: {naive_obj_frames} -> {hdt_obj_frames} ({obj_reduction:.1f}% reduction)",
-        fontweight="bold",
-        fontsize=10.5,
-    )
-    for bar, pct, fr, ob in zip(bars, vals, [sum(naive_flags), sum(hdt_flags)], [naive_obj_frames, hdt_obj_frames]):
+    vals = [methods[k]["active_frames_pct"] for k, _, _ in METHODS]
+    bars = ax2.bar([m[1] for m in METHODS], vals, color=[m[2] for m in METHODS], width=0.5)
+    for bar, (key, _, _) in zip(bars, METHODS):
+        m = methods[key]
         ax2.text(
             bar.get_x() + bar.get_width() / 2,
-            bar.get_height() + 2.5,
-            f"{pct:.1f}% ({fr}/{total_frames} frames)\n{ob} obj-alert frames",
-            ha="center",
-            va="bottom",
-            fontsize=9.5,
-            fontweight="bold",
+            bar.get_height() + 2,
+            f"{m['active_frames_pct']}% of frames\n{m['obj_alert_frames']} object-frames\n{m['events']} episodes",
+            ha="center", va="bottom", fontsize=9,
         )
-    ax2.set_ylim(0, 128)
+    ax2.set_ylim(0, 138)
+    ax2.set_ylabel("Active alert frames (%)")
+    ax2.set_title("Alert burden only: no ground-truth labels, so this is not accuracy", fontsize=10.5)
     ax2.grid(axis="y", linestyle="--", alpha=0.4)
-
     plt.tight_layout()
     plt.savefig(out_path, dpi=160)
     plt.close(fig)
@@ -149,6 +155,7 @@ def main() -> None:
     parser.add_argument("--max-frames", type=int, default=450)
     parser.add_argument("--conf", type=float, default=0.30)
     parser.add_argument("--frame-stride", type=int, default=1)
+    parser.add_argument("--sync-web", action="store_true", help="copy outputs (except the MP4) to web/assets/")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -170,6 +177,7 @@ def main() -> None:
 
     cfg = RiskConfig()
     evaluator = HDTCutInEvaluator(cfg)
+    corridor_eval = CorridorOnlyEvaluator(cfg)
     model = YOLO(args.model)
 
     video_out = out_dir / "comparison_demo.mp4"
@@ -189,17 +197,14 @@ def main() -> None:
     corridor_px = corridor_polygon_px(panel_w, panel_h, cfg)
 
     times: List[float] = []
-    naive_flags: List[int] = []
-    hdt_flags: List[int] = []
+    flags: dict[str, List[int]] = {k: [] for k, _, _ in METHODS}
+    counters = {k: EpisodeCounter(cfg.cooldown_frames) for k, _, _ in METHODS}
+    obj_frames = {k: 0 for k, _, _ in METHODS}
     csv_rows: List[dict] = []
-
-    naive_events = 0
-    hdt_events = 0
-    naive_obj_frames = 0
-    hdt_obj_frames = 0
-    prev_naive_on = False
-    prev_hdt_on = False
-    last_naive_event_frame = -10_000
+    track_lengths: dict[int, int] = {}
+    total_boxes = low_conf_count = untracked_skipped = 0
+    high_onsets = spike_onsets = 0
+    gif_frames: List[Image.Image] = []
     class_counts: dict[str, int] = {}
 
     snap_naive_only: tuple[str, np.ndarray] | None = None
@@ -237,9 +242,15 @@ def main() -> None:
             ids = (
                 r0.boxes.id.cpu().numpy().astype(int)
                 if r0.boxes.id is not None
-                else np.arange(len(xyxy))
+                else [None] * len(xyxy)
             )
             for box, cf, cid, tid in zip(xyxy, confs, clss, ids):
+                total_boxes += 1
+                low_conf_count += int(cf < LOW_CONF)
+                if tid is None:
+                    # No ByteTrack ID: never invent one, so no method sees this box
+                    untracked_skipped += 1
+                    continue
                 cname = ROAD_CLASSES.get(int(cid), str(cid))
                 dets.append(
                     Detection(
@@ -253,6 +264,7 @@ def main() -> None:
                         y2=float(box[3]),
                     )
                 )
+                track_lengths[int(tid)] = track_lengths.get(int(tid), 0) + 1
                 class_counts[cname] = class_counts.get(cname, 0) + 1
 
         left = frame.copy()
@@ -260,16 +272,24 @@ def main() -> None:
 
         frame_naive_on = False
         frame_hdt_on = False
+        frame_corridor_on = False
         frame_hdt_reason = ""
-        low_conf_box = False
+        low_conf_det = None
 
         for det in dets:
             x1, y1, x2, y2 = int(det.x1), int(det.y1), int(det.x2), int(det.y2)
             n_alert = evaluate_naive_proximity(det, panel_w, panel_h, cfg)
             h_res = evaluator.update(det, frame_idx, eff_fps, panel_w, panel_h)
 
-            if det.conf < 0.42:
-                low_conf_box = True
+            c_alert = corridor_eval.update(det, frame_idx, panel_w, panel_h)
+            if c_alert:
+                frame_corridor_on = True
+                obj_frames["corridor_only"] += 1
+            if det.conf < LOW_CONF and low_conf_det is None:
+                low_conf_det = det
+            if h_res["high_onset"]:
+                high_onsets += 1
+                spike_onsets += int(h_res["max_h_jump"] > SPIKE_JUMP)
 
             # Left panel (Naive)
             lc = COLOR_HIGH if n_alert else COLOR_SAFE
@@ -286,7 +306,7 @@ def main() -> None:
             )
             if n_alert:
                 frame_naive_on = True
-                naive_obj_frames += 1
+                obj_frames["naive"] += 1
 
             # Right panel (HDT-aware)
             sev = h_res["severity"]
@@ -305,12 +325,10 @@ def main() -> None:
             )
             if h_res["hdt_alert_active"]:
                 frame_hdt_on = True
-                hdt_obj_frames += 1
+                obj_frames["corridor_kinematics"] += 1
                 frame_hdt_reason = h_res["reason"]
-            if h_res["hdt_new_event"]:
-                hdt_events += 1
 
-            if n_alert or sev in ("CAUTION", "HIGH"):
+            if h_res["in_corridor"] or n_alert or c_alert or sev in ("CAUTION", "HIGH"):
                 csv_rows.append(
                     {
                         "frame": frame_idx,
@@ -319,6 +337,7 @@ def main() -> None:
                         "class": det.class_name,
                         "conf": round(det.conf, 3),
                         "naive_alert": int(n_alert),
+                        "corridor_only_alert": int(c_alert),
                         "hdt_severity": sev,
                         "hdt_alert_active": int(h_res["hdt_alert_active"]),
                         "hdt_new_event": int(h_res["hdt_new_event"]),
@@ -330,29 +349,28 @@ def main() -> None:
                     }
                 )
 
-        if frame_naive_on and (not prev_naive_on or (frame_idx - last_naive_event_frame) >= cfg.cooldown_frames):
-            if not prev_naive_on:
-                naive_events += 1
-                last_naive_event_frame = frame_idx
-        prev_naive_on = frame_naive_on
-
         t_sec = frame_idx / eff_fps
         times.append(t_sec)
-        naive_flags.append(int(frame_naive_on))
-        hdt_flags.append(int(frame_hdt_on))
+        for key, on in (
+            ("naive", frame_naive_on),
+            ("corridor_only", frame_corridor_on),
+            ("corridor_kinematics", frame_hdt_on),
+        ):
+            flags[key].append(int(on))
+            counters[key].step(on, frame_idx)
 
         left_ann = draw_panel_overlay(
             left,
             "Baseline: Naive Proximity Zone",
-            f"t={t_sec:5.1f}s | dets={len(dets)} | events={naive_events}",
+            f"t={t_sec:5.1f}s | dets={len(dets)} | episodes={counters['naive'].events}",
             frame_naive_on,
             "PROXIMITY ALERT",
             zone_rect=naive_zone_px,
         )
         right_ann = draw_panel_overlay(
             right,
-            "HDT-Aware: TTC-Proxy + Corridor",
-            f"t={t_sec:5.1f}s | dets={len(dets)} | events={hdt_events}",
+            "Corridor + Kinematics",
+            f"t={t_sec:5.1f}s | dets={len(dets)} | episodes={counters['corridor_kinematics'].events}",
             frame_hdt_on,
             f"HIGH ({frame_hdt_reason})" if frame_hdt_reason else "HIGH RISK",
             zone_pts=corridor_px,
@@ -360,16 +378,25 @@ def main() -> None:
 
         combined = np.hstack([left_ann, right_ann])
         writer.write(combined)
+        if t_sec < 6.0 and frame_idx % 2 == 0:
+            small = cv2.resize(combined, (720, int(round(panel_h * 720 / (panel_w * 2)))))
+            gif_frames.append(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
 
         if frame_naive_on and not frame_hdt_on and snap_naive_only is None and frame_idx >= 15:
-            snap_naive_only = (f"t={t_sec:.1f}s: Naive FALSE-ALARM Suppressed by HDT Filter", combined.copy())
+            snap_naive_only = (f"t={t_sec:.1f}s: Naive alert ON, Corridor + Kinematics OFF", combined.copy())
         if frame_hdt_on and snap_hdt_high is None:
-            snap_hdt_high = (f"t={t_sec:.1f}s: HDT-Aware HIGH Alert ({frame_hdt_reason})", right_ann.copy())
+            snap_hdt_high = (f"t={t_sec:.1f}s: Corridor + Kinematics HIGH ({frame_hdt_reason})", right_ann.copy())
         if len(dets) > max_dets_seen:
             max_dets_seen = len(dets)
-            snap_crowded = (f"t={t_sec:.1f}s: Dense HDT Frame ({len(dets)} tracked objects)", right_ann.copy())
-        if low_conf_box and snap_low_conf is None and frame_idx >= 25:
-            snap_low_conf = (f"t={t_sec:.1f}s: Low-Conf / Missing Indian Class (e.g. auto-rickshaw)", right_ann.copy())
+            snap_crowded = (f"t={t_sec:.1f}s: Densest frame ({len(dets)} tracked objects)", right_ann.copy())
+        if low_conf_det is not None and snap_low_conf is None and frame_idx >= 25:
+            d = low_conf_det
+            marked = right_ann.copy()
+            cv2.rectangle(marked, (int(d.x1), int(d.y1)), (int(d.x2), int(d.y2)), (255, 0, 255), 3)
+            snap_low_conf = (
+                f"t={t_sec:.1f}s: Low-confidence detection ({d.class_name}, conf {d.conf:.2f}, magenta)",
+                marked,
+            )
 
         frame_idx += 1
 
@@ -377,32 +404,42 @@ def main() -> None:
     writer.release()
 
     duration_sec = frame_idx / max(eff_fps, 1.0)
-    naive_alert_frames = sum(naive_flags)
-    hdt_alert_frames = sum(hdt_flags)
-    reduction_pct = (
-        100.0 * (naive_alert_frames - hdt_alert_frames) / naive_alert_frames
-        if naive_alert_frames > 0
-        else 0.0
-    )
+    methods = {}
+    for key, label, _ in METHODS:
+        active = sum(flags[key])
+        methods[key] = {
+            "label": label,
+            "events": counters[key].events,
+            "events_per_min": round(counters[key].events / max(duration_sec / 60.0, 1e-6), 2),
+            "active_frames": active,
+            "active_frames_pct": round(100.0 * active / max(frame_idx, 1), 1),
+            "obj_alert_frames": obj_frames[key],
+        }
 
+    def pct(a: int, b: int) -> float:
+        return round(100.0 * a / b, 1) if b else 0.0
+
+    short = sum(n < SHORT_TRACK_FRAMES for n in track_lengths.values())
     metrics = {
         "video": args.video,
         "model": args.model,
+        "conf_threshold": args.conf,
         "frames_processed": frame_idx,
         "effective_fps": round(eff_fps, 2),
         "duration_sec": round(duration_sec, 2),
-        "naive_alert_events": naive_events,
-        "hdt_alert_events": hdt_events,
-        "naive_alerts_per_min": round(naive_events / max(duration_sec / 60.0, 1e-6), 2),
-        "hdt_alerts_per_min": round(hdt_events / max(duration_sec / 60.0, 1e-6), 2),
-        "naive_active_alert_frames": naive_alert_frames,
-        "hdt_active_alert_frames": hdt_alert_frames,
-        "naive_obj_alert_frames": naive_obj_frames,
-        "hdt_obj_alert_frames": hdt_obj_frames,
-        "obj_alert_frame_reduction_pct": round(
-            100.0 * (naive_obj_frames - hdt_obj_frames) / max(naive_obj_frames, 1), 1
-        ),
-        "active_alert_frame_reduction_pct": round(reduction_pct, 1),
+        "methods": methods,
+        "failure_telemetry": {
+            "short_track_pct": pct(short, len(track_lengths)),
+            "short_tracks": short,
+            "total_tracks": len(track_lengths),
+            "bbox_spike_high_pct": pct(spike_onsets, high_onsets),
+            "bbox_spike_high_triggers": spike_onsets,
+            "high_triggers": high_onsets,
+            "low_conf_detection_pct": pct(low_conf_count, total_boxes),
+            "low_conf_detections": low_conf_count,
+            "total_detections": total_boxes,
+            "untracked_boxes_skipped": untracked_skipped,
+        },
         "class_detection_counts": class_counts,
         "total_logged_rows": len(csv_rows),
     }
@@ -412,7 +449,7 @@ def main() -> None:
     csv_path = out_dir / "events_log.csv"
     fieldnames = [
         "frame", "time_sec", "track_id", "class", "conf",
-        "naive_alert", "hdt_severity", "hdt_alert_active", "hdt_new_event",
+        "naive_alert", "corridor_only_alert", "hdt_severity", "hdt_alert_active", "hdt_new_event",
         "in_corridor", "growth_rate_per_s", "ttc_proxy_sec",
         "lateral_inward_speed", "reason",
     ]
@@ -421,15 +458,25 @@ def main() -> None:
         w.writeheader()
         w.writerows(csv_rows)
 
-    make_alerts_chart(
-        times, naive_flags, hdt_flags, naive_obj_frames, hdt_obj_frames,
-        frame_idx, out_dir / "alerts_comparison.png",
-    )
+    make_alerts_chart(times, flags, methods, out_dir / "alerts_comparison.png")
+    if gif_frames:
+        gif_frames[0].save(
+            out_dir / "demo_preview.gif", save_all=True, append_images=gif_frames[1:],
+            duration=int(round(2000 / eff_fps)), loop=0, optimize=True,
+        )
 
     snaps = [s for s in [snap_naive_only, snap_hdt_high, snap_crowded, snap_low_conf] if s is not None]
     make_failure_modes_grid(snaps, out_dir / "failure_modes_grid.png")
 
     print("METRICS:", json.dumps(metrics, indent=2))
+
+    if args.sync_web:
+        assets = REPO_ROOT / "web" / "assets"
+        assets.mkdir(parents=True, exist_ok=True)
+        for src in sorted(out_dir.iterdir()):
+            if src.is_file() and src.name != "comparison_demo.mp4":
+                shutil.copy2(src, assets / src.name)
+        print(f"Synced outputs to {assets}")
 
 
 if __name__ == "__main__":
