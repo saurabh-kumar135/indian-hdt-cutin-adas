@@ -59,6 +59,25 @@ Running an off-the-shelf COCO detector on Indian mixed traffic immediately surfa
 
 ---
 
+## 50-Frame Comparison: COCO `YOLOv8s` vs. IISc `UVH-26-MV-YOLOv11-S`
+
+To test how India-specific vehicle detectors behave on this street-level clip (without claiming ground-truth mAP), we ran IISc&rsquo;s released **[`UVH-26-MV-YOLOv11-S.pt`](https://huggingface.co/iisc-aim/UVH-26)** (`Apache-2.0`, 14 fine-grained Indian vehicle classes, trained on Bengaluru *Safe City* CCTV frames, no `person` class) side-by-side with COCO-pretrained `yolov8s.pt` (vehicles only) on 50 evenly sampled frames (`conf=0.30`):
+
+| Metric | COCO `yolov8s.pt` (vehicles only) | IISc `UVH-26-MV-YOLOv11-S` |
+|---|---:|---:|
+| Total vehicle detections (50 frames) | `353` | `287` |
+| Mean confidence | `0.717` | `0.576` |
+| Low-confidence detections (`< 0.45`) | `16.7%` | `29.3%` |
+| Fine-grained car/SUV/bus classes | `car` only (`214`) | `Sedan: 55`, `SUV: 45`, `Hatchback: 23`, `LCV: 10`, `MUV: 3`, `tempo-traveller: 1` |
+| Cross-model group agreement (`IoU ≥ 0.5`) | — | **`89.8%`** (`168 / 187` matched pairs) |
+
+**Honest domain-shift takeaway:** `UVH-26` nails fine-grained Indian vehicle classes (e.g., Frame `#17`: Suzuki Jimny → **`SUV 0.87`** vs. COCO&rsquo;s **`truck 0.75`**; Frame `#381`: Creta → **`SUV 0.77`**, white sedan → **`Sedan 0.68`**), **but** exhibits lower overall confidence (`0.576` vs. `0.717`) and occasional box drift on side-view buses — reflecting the real viewpoint gap between elevated CCTV footage (`UVH-26`) and street-level video.
+
+![COCO vs UVH-26 Chart](outputs/uvh26_vs_coco_chart.png)
+![COCO vs UVH-26 Grid](outputs/uvh26_vs_coco_grid.png)
+
+---
+
 ## Project Structure
 
 ```text

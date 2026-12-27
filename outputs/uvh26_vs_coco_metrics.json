@@ -1,0 +1,56 @@
+{
+  "video": "data/sample_indian_traffic.mp4",
+  "frames_sampled": 50,
+  "conf_threshold": 0.3,
+  "note": "Vehicle-only comparison across 50 evenly sampled frames. No ground-truth mAP claimed; UVH-26 is trained on Bengaluru CCTV (no 'person' class).",
+  "coco": {
+    "model": "yolov8s.pt",
+    "total_vehicle_dets": 353,
+    "raw_counts": {
+      "car": 214,
+      "bus": 85,
+      "motorcycle": 37,
+      "truck": 16,
+      "bicycle": 1
+    },
+    "group_counts": {
+      "four_wheeler": 214,
+      "bus": 85,
+      "two_wheeler": 37,
+      "truck": 16,
+      "bicycle": 1
+    },
+    "mean_conf": 0.717,
+    "low_conf_pct": 16.7
+  },
+  "uvh26": {
+    "model": "UVH-26-MV-YOLOv11-S.pt",
+    "source": "https://huggingface.co/iisc-aim/UVH-26",
+    "total_vehicle_dets": 287,
+    "raw_counts": {
+      "Bus": 91,
+      "Sedan": 55,
+      "SUV": 45,
+      "Two-wheeler": 33,
+      "Truck": 26,
+      "Hatchback": 23,
+      "LCV": 10,
+      "MUV": 3,
+      "tempo-traveller": 1
+    },
+    "group_counts": {
+      "four_wheeler": 126,
+      "bus": 92,
+      "truck": 36,
+      "two_wheeler": 33
+    },
+    "mean_conf": 0.576,
+    "low_conf_pct": 29.3,
+    "frames_with_three_wheeler": 0
+  },
+  "cross_model_iou_0_5": {
+    "matched_vehicle_pairs": 187,
+    "same_group_agreement": 169,
+    "group_agreement_pct": 90.4
+  }
+}

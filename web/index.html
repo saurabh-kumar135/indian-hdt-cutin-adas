@@ -168,6 +168,12 @@
         </table>
       </div>
     </section>
+    <section class="card" id="uvh26">
+      <h2>5. COCO YOLOv8s vs. IISc UVH-26-MV-YOLOv11-S (50 Sampled Frames)</h2>
+      <p class="desc">Head-to-head vehicle-only comparison against IISc&rsquo;s official <strong><a href="https://huggingface.co/iisc-aim/UVH-26" target="_blank" rel="noreferrer" style="color:var(--accent)">UVH-26-MV-YOLOv11-S</a></strong> detector (trained on Bengaluru <em>Safe City</em> CCTV frames, 14 fine-grained Indian vehicle classes, no <code>person</code> class). Shows real taxonomy gains (e.g., Suzuki Jimny &rarr; <code>SUV 0.87</code> instead of COCO&rsquo;s <code>truck 0.75</code>) alongside honest CCTV-to-street-level domain shift (mean conf <code>0.58</code> vs. <code>0.72</code>). No ground-truth mAP is claimed.</p>
+      <img class="viz" src="assets/uvh26_vs_coco_chart.png" alt="COCO vs UVH-26 Vehicle Group Counts and Confidence" style="margin-bottom:14px" />
+      <img class="viz" src="assets/uvh26_vs_coco_grid.png" alt="Side-by-side COCO vs UVH-26 Detections" />
+    </section>
   </main>
 
   <footer class="wrap">
