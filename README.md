@@ -1,6 +1,6 @@
 # Indian HDT Traffic Cut-In Risk Filter (Prototype)
 
-A lightweight **YOLOv8s + ByteTrack** computer-vision prototype exploring one core challenge in **Indian ADAS** for **Heterogeneous Disordered Traffic (HDT)**: reducing noisy proximity false alarms without ignoring genuine closing-speed or lateral cut-in threats.
+A lightweight **YOLOv8s + ByteTrack** computer-vision prototype exploring how corridor and kinematic filters change proximity alert burden in **Indian Heterogeneous Disordered Traffic (HDT)**.
 
 > **Motivation:** Inspired by research on Indian road safety and disordered traffic (such as VISTA Lab, IISc Bengaluru's *Indian ADAS* theme), this prototype compares a **naive proximity-box baseline** against a simple **TTC-proxy + ego braking corridor** filter with temporal persistence and cooldowns on real Indian mixed-traffic footage.
 
@@ -100,5 +100,5 @@ python -m http.server -d web 8000
 
 ## Honest Limitations & Next Steps
 
-- **No calibrated ego-vehicle dashcam dataset yet:** Evaluating on a fixed, calibrated dashcam clip (e.g., Indian Driving Dataset / IDD) with ego-speed logs would give true metric TTC.
+- **No calibrated ego-vehicle dashcam dataset yet:** Evaluating on a fixed, calibrated dashcam clip (e.g., Indian Driving Dataset / IDD) with ego-speed logs would allow TTC to be validated; metric TTC also needs range or calibrated depth.
 - **No fine-tuning yet:** Fine-tuning YOLOv8 on annotated Indian classes (`auto_rickshaw`, `two_wheeler`, `bus`, `pedestrian`, `traffic_sign`) is the natural next step — directly motivating careful dataset curation and QA.

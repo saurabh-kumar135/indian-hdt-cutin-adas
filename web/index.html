@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Indian HDT Cut-In ADAS — Live Prototype Explorer</title>
+  <link rel="icon" href="data:," />
   <style>
     :root {
       --bg: #0b1120;
@@ -257,6 +258,7 @@
       document.getElementById('sev-filter').addEventListener('change', renderTable);
       document.getElementById('cls-filter').addEventListener('change', renderTable);
       document.getElementById('ttc-slider').addEventListener('input', renderTable);
+      document.getElementById('ttc-on').addEventListener('change', renderTable);
       renderTable();
     }
 
