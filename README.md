@@ -69,7 +69,7 @@ To test how India-specific vehicle detectors behave on this street-level clip (w
 | Mean confidence | `0.717` | `0.576` |
 | Low-confidence detections (`< 0.45`) | `16.7%` | `29.3%` |
 | Fine-grained car/SUV/bus classes | `car` only (`214`) | `Sedan: 55`, `SUV: 45`, `Hatchback: 23`, `LCV: 10`, `MUV: 3`, `tempo-traveller: 1` |
-| Cross-model group agreement (`IoU ≥ 0.5`) | — | **`89.8%`** (`168 / 187` matched pairs) |
+| Cross-model group agreement (`IoU ≥ 0.5`) | — | **`90.4%`** (`169 / 187` matched pairs) |
 
 **Honest domain-shift takeaway:** `UVH-26` nails fine-grained Indian vehicle classes (e.g., Frame `#17`: Suzuki Jimny → **`SUV 0.87`** vs. COCO&rsquo;s **`truck 0.75`**; Frame `#381`: Creta → **`SUV 0.77`**, white sedan → **`Sedan 0.68`**), **but** exhibits lower overall confidence (`0.576` vs. `0.717`) and occasional box drift on side-view buses — reflecting the real viewpoint gap between elevated CCTV footage (`UVH-26`) and street-level video.
 
