@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.pt
+data/*.mp4
+data/*.webm
+data/*.mkv
+outputs/comparison_demo.mp4
