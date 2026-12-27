@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Indian HDT Cut-In ADAS — Live Prototype Explorer</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --orange: #f97316;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 28px 24px 20px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #0f172a 0%, var(--bg) 100%);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+    h1 { margin: 0 0 6px; font-size: 1.85rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); margin: 0 0 14px; font-size: 0.98rem; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-block; padding: 8px 14px; border-radius: 8px;
+      text-decoration: none; font-size: 0.9rem; font-weight: 600;
+      border: 1px solid var(--border); color: var(--text); background: #1e293b;
+    }
+    .btn.primary { background: #0284c7; border-color: #0284c7; }
+    main { padding: 24px 0 48px; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px;
+    }
+    .kpi .label { color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.7rem; font-weight: 700; margin-top: 4px; }
+    .kpi .hint { color: var(--muted); font-size: 0.82rem; margin-top: 2px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px; margin-bottom: 22px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 1.2rem; }
+    .card p.desc { margin: 0 0 14px; color: var(--muted); font-size: 0.92rem; }
+    img.viz {
+      width: 100%; border-radius: 8px; border: 1px solid var(--border);
+      background: #020617; display: block;
+    }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+      margin-bottom: 14px; font-size: 0.9rem;
+    }
+    select, input[type="range"] {
+      background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px;
+    }
+    .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { position: sticky; top: 0; background: #0f172a; color: var(--muted); font-weight: 600; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .b-high { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .b-caution { background: rgba(249,115,22,0.18); color: #fdba74; }
+    .b-safe { background: rgba(34,197,94,0.16); color: #86efac; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .chip { background: #0f172a; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 0.82rem; color: var(--muted); }
+    footer { color: var(--muted); font-size: 0.84rem; padding: 20px 0 36px; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>Indian HDT Cut-In Risk Filter (ADAS Prototype)</h1>
+      <p class="sub">YOLOv8s + ByteTrack evaluation comparing a naive proximity baseline against an HDT-aware TTC-proxy &amp; ego braking corridor filter on real Indian mixed-traffic footage (28.4 s, 426 frames @ 15 fps).</p>
+      <div class="links">
+        <a class="btn primary" href="https://github.com/saurabh-kumar135/indian-hdt-cutin-adas" target="_blank" rel="noreferrer">GitHub Repository</a>
+        <a class="btn" href="#demo">Side-by-Side Demo</a>
+        <a class="btn" href="#metrics">Alert Comparison</a>
+        <a class="btn" href="#failure-modes">Failure Modes</a>
+        <a class="btn" href="#explorer">Telemetry Explorer</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="kpis" id="kpi-grid">
+      <div class="kpi"><div class="label">Loading metrics…</div><div class="val">—</div></div>
+    </section>
+
+    <section class="card" id="demo">
+      <h2>1. Side-by-Side Comparison Preview</h2>
+      <p class="desc">Left: <strong>Naive Proximity Zone</strong> stays stuck on alert in dense Indian traffic. Right: <strong>HDT-Aware Filter</strong> uses a narrow braking corridor, bounding-box growth rate (TTC proxy), and lateral cut-in checks with temporal persistence.</p>
+      <img class="viz" src="assets/demo_preview.gif" alt="Side-by-side Naive vs HDT-Aware ADAS Demo" />
+      <div class="chips" id="class-chips"></div>
+    </section>
+
+    <section class="card" id="metrics">
+      <h2>2. Frame-by-Frame Alert Timeline &amp; Burden</h2>
+      <p class="desc">Apples-to-apples comparison on identical YOLOv8s + ByteTrack detections across all 426 frames.</p>
+      <img class="viz" src="assets/alerts_comparison.png" alt="Alert Timeline Comparison Chart" />
+    </section>
+
+    <section class="card" id="failure-modes">
+      <h2>3. Key Snapshots &amp; Honest Failure Modes</h2>
+      <p class="desc">Real limitations surfaced by running COCO-pretrained YOLOv8s on Indian mixed traffic — directly motivating custom Indian-road dataset annotation (e.g., <code>auto_rickshaw</code>, occluded two-wheelers, calibrated dashcam odometry).</p>
+      <img class="viz" src="assets/failure_modes_grid.png" alt="Key Snapshots and Failure Modes Grid" />
+    </section>
+
+    <section class="card" id="explorer">
+      <h2>4. Interactive Telemetry Explorer (<code>events_log.csv</code>)</h2>
+      <p class="desc">Filter per-object risk logs from the actual run and test stricter/looser TTC-proxy thresholds client-side.</p>
+      <div class="controls">
+        <label>Severity:
+          <select id="sev-filter">
+            <option value="ALL">All</option>
+            <option value="HIGH">HIGH only</option>
+            <option value="CAUTION">CAUTION only</option>
+            <option value="SAFE">SAFE (Naive-only false alarm)</option>
+          </select>
+        </label>
+        <label>Class:
+          <select id="cls-filter"><option value="ALL">All classes</option></select>
+        </label>
+        <label>TTC threshold:
+          <input type="range" id="ttc-slider" min="0.5" max="10" step="0.5" value="3.0" />
+          <strong id="ttc-val">3.0s</strong>
+        </label>
+        <span id="sim-summary" style="color: var(--accent); font-weight: 600;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (s)</th><th>Track</th><th>Class</th><th>Conf</th>
+              <th>Naive</th><th>HDT Severity</th><th>In Corridor</th>
+              <th>Growth/s</th><th>TTC Proxy</th><th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    Built by <strong>Saurabh Kumar</strong> · Real prototype outputs generated locally with PyTorch, YOLOv8s, ByteTrack, OpenCV, and pytest (4/4 passing) · Monocular TTC proxy only (no IMU/ego-speed calibration).
+  </footer>
+
+  <script>
+    let allRows = [];
+
+    function parseCsv(text) {
+      const lines = text.trim().split(/\r?\n/);
+      const headers = lines[0].split(',');
+      return lines.slice(1).map(line => {
+        const vals = line.split(',');
+        const obj = {};
+        headers.forEach((h, i) => obj[h] = vals[i] ?? '');
+        return obj;
+      });
+    }
+
+    function renderTable() {
+      const sev = document.getElementById('sev-filter').value;
+      const cls = document.getElementById('cls-filter').value;
+      const ttcMax = parseFloat(document.getElementById('ttc-slider').value);
+      document.getElementById('ttc-val').textContent = ttcMax.toFixed(1) + 's';
+
+      const simHits = allRows.filter(r => r.in_corridor === '1' && r.ttc_proxy_sec && parseFloat(r.ttc_proxy_sec) <= ttcMax).length;
+      document.getElementById('sim-summary').textContent =
+        `Showing ${allRows.length} logged rows | Corridor rows with TTC ≤ ${ttcMax.toFixed(1)}s: ${simHits}`;
+
+      const filtered = allRows.filter(r => {
+        if (sev !== 'ALL' && r.hdt_severity !== sev) return false;
+        if (cls !== 'ALL' && r.class !== cls) return false;
+        return true;
+      }).slice(0, 120);
+
+      const tbody = document.getElementById('rows');
+      tbody.innerHTML = filtered.map(r => {
+        const bCls = r.hdt_severity === 'HIGH' ? 'b-high' : (r.hdt_severity === 'CAUTION' ? 'b-caution' : 'b-safe');
+        return `<tr>
+          <td>${r.time_sec}</td>
+          <td>#${r.track_id}</td>
+          <td>${r.class}</td>
+          <td>${r.conf}</td>
+          <td>${r.naive_alert === '1' ? 'ALERT' : '—'}</td>
+          <td><span class="badge ${bCls}">${r.hdt_severity}</span></td>
+          <td>${r.in_corridor === '1' ? 'Yes' : 'No'}</td>
+          <td>${r.growth_rate_per_s}</td>
+          <td>${r.ttc_proxy_sec ? r.ttc_proxy_sec + 's' : '—'}</td>
+          <td>${r.reason}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function init() {
+      const m = await (await fetch('assets/metrics.json')).json();
+      const naivePct = (100 * m.naive_active_alert_frames / m.frames_processed).toFixed(1);
+      const hdtPct = (100 * m.hdt_active_alert_frames / m.frames_processed).toFixed(1);
+      document.getElementById('kpi-grid').innerHTML = `
+        <div class="kpi"><div class="label">Naive Active Frames</div><div class="val" style="color:var(--orange)">${naivePct}%</div><div class="hint">${m.naive_active_alert_frames} / ${m.frames_processed} frames stuck ON</div></div>
+        <div class="kpi"><div class="label">HDT-Aware Active Frames</div><div class="val" style="color:var(--accent)">${hdtPct}%</div><div class="hint">-${m.active_alert_frame_reduction_pct}% vs. baseline</div></div>
+        <div class="kpi"><div class="label">Object-Alert Reduction</div><div class="val" style="color:var(--green)">-${m.obj_alert_frame_reduction_pct}%</div><div class="hint">${m.naive_obj_alert_frames} → ${m.hdt_obj_alert_frames} object-frames</div></div>
+        <div class="kpi"><div class="label">Video Processed</div><div class="val">${m.duration_sec}s</div><div class="hint">${m.frames_processed} frames @ ${m.effective_fps} fps (${m.model})</div></div>
+      `;
+
+      const chips = Object.entries(m.class_detection_counts || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `<span class="chip">${k}: <strong>${v}</strong></span>`).join('');
+      document.getElementById('class-chips').innerHTML = chips;
+
+      const csvText = await (await fetch('assets/events_log.csv')).text();
+      allRows = parseCsv(csvText);
+      const classes = [...new Set(allRows.map(r => r.class))].sort();
+      const clsSel = document.getElementById('cls-filter');
+      classes.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c; opt.textContent = c;
+        clsSel.appendChild(opt);
+      });
+
+      document.getElementById('sev-filter').addEventListener('change', renderTable);
+      document.getElementById('cls-filter').addEventListener('change', renderTable);
+      document.getElementById('ttc-slider').addEventListener('input', renderTable);
+      renderTable();
+    }
+
+    init();
+  </script>
+</body>
+</html>
