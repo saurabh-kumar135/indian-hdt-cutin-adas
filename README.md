@@ -71,7 +71,7 @@ To test how India-specific vehicle detectors behave on this street-level clip (w
 | Fine-grained car/SUV/bus classes | `car` only (`214`) | `Sedan: 55`, `SUV: 45`, `Hatchback: 23`, `LCV: 10`, `MUV: 3`, `tempo-traveller: 1` |
 | Cross-model group agreement (`IoU ≥ 0.5`) | — | **`90.4%`** (`169 / 187` matched pairs) |
 
-**Honest domain-shift takeaway:** `UVH-26` nails fine-grained Indian vehicle classes (e.g., Frame `#17`: Suzuki Jimny → **`SUV 0.87`** vs. COCO&rsquo;s **`truck 0.75`**; Frame `#381`: Creta → **`SUV 0.77`**, white sedan → **`Sedan 0.68`**), **but** exhibits lower overall confidence (`0.576` vs. `0.717`) and occasional box drift on side-view buses — reflecting the real viewpoint gap between elevated CCTV footage (`UVH-26`) and street-level video.
+**Takeaway:** On this street-level clip, `UVH-26` gave finer labels in some cases (e.g., Frame `#17`: Suzuki Jimny → **`SUV 0.87`**, vs. COCO&rsquo;s **`truck 0.75`**; Frame `#381`: Creta → **`SUV 0.77`**, white sedan → **`Sedan 0.68`**), **but** also labelled the main blue bus as **`Truck 0.87`** in Frame `#17` and produced oversized or duplicate bus boxes (so `bus: 92` vs. `85` does **not** mean better bus detection). It reported `126` four-wheelers vs. COCO&rsquo;s `214`, and neither model detected a three-wheeler. Without ground-truth labels, we cannot say which model is more accurate; viewpoint shift from elevated CCTV training data is a likely but untested cause. *(Note: confidence scores from two different models are not directly comparable, so `0.576` vs. `0.717` alone does not prove domain shift, and `90.4%` covers only the `187` matched pairs as cross-model agreement, not correctness.)*
 
 ![COCO vs UVH-26 Chart](outputs/uvh26_vs_coco_chart.png)
 ![COCO vs UVH-26 Grid](outputs/uvh26_vs_coco_grid.png)
@@ -115,9 +115,14 @@ python src/run_pipeline.py --video data/sample_indian_traffic.mp4 --model yolov8
 
 # --sync-web copies outputs (except the MP4) into web/assets/; preview the page with:
 python -m http.server -d web 8000
+
+# Optional: reproduce the 50-frame UVH-26 vs. COCO comparison
+curl -L -o UVH-26-MV-YOLOv11-S.pt "https://huggingface.co/iisc-aim/UVH-26/resolve/main/weights/YOLOv11-S/UVH-26-MV-YOLOv11-S.pt"
+python src/compare_uvh26_vs_coco.py --video data/sample_indian_traffic.mp4 --num-frames 50 --conf 0.30 --out-dir outputs
+cp outputs/uvh26_vs_coco_* web/assets/
 ```
 
 ## Honest Limitations & Next Steps
 
 - **No calibrated ego-vehicle dashcam dataset yet:** Evaluating on a fixed, calibrated dashcam clip (e.g., Indian Driving Dataset / IDD) with ego-speed logs would allow TTC to be validated; metric TTC also needs range or calibrated depth.
-- **No fine-tuning or UVH-26 model benchmark yet:** Comparing/evaluating against IISc's released **[UVH-26 models](https://huggingface.co/iisc-aim/UVH-26)** (noting the domain shift from CCTV viewpoints in UVH-26 to street-level/dashcam video) on a hand-labeled slice is the natural next step.
+- **Hand-labelled evaluation and fine-tuning still to do:** Evaluating COCO and `UVH-26` models against manually annotated bounding boxes on calibrated dashcam video (and fine-tuning on Indian-road classes) remains open work.
