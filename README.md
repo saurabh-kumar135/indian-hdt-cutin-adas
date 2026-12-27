@@ -41,8 +41,8 @@ The corridor alone barely changes frame-level burden on this clip. Episodes are 
 
 Running an off-the-shelf COCO detector on Indian mixed traffic immediately surfaces why **clean, Indian-specific annotated datasets** are essential:
 
-1. **Missing Indian vehicle classes (`auto_rickshaw`, e-rickshaw, handcart):** Pretrained COCO `yolov8s.pt` has no `auto_rickshaw` class — three-wheelers are either missed or intermittently labeled as `car`/`truck`.
-2. **SUV / Utility-vehicle misclassification:** In the `t=0.5s` snapshot, a compact black SUV (Suzuki Jimny) is mislabeled as `truck #8`.
+1. **COCO vs. India-specific vehicle taxonomies:** Pretrained COCO `yolov8s.pt` has no `Three-wheeler` / `auto-rickshaw`, `LCV`, or `Tempo-traveller` classes — three-wheelers are either missed or intermittently labeled as `car`/`truck`. India-specific datasets such as **IISc's [UVH-26](https://huggingface.co/datasets/iisc-aim/UVH-26)** ([arXiv:2511.02563](https://arxiv.org/abs/2511.02563), `CC-BY-4.0`, 26,646 Bengaluru *Safe City* CCTV frames, ≈1.8M boxes across 14 Indian vehicle classes) directly address this taxonomy gap.
+2. **SUV / Utility-vehicle misclassification:** In the `t=0.5s` snapshot, a compact black SUV (Suzuki Jimny) is mislabeled as `truck #8`. (UVH-26 separates `SUV`, `MUV`, `Hatchback`, `Sedan`, and `Truck` explicitly.)
 3. **Dense occlusion & ID churn:** In crowded frames (`t=6.3s`, 17 simultaneous tracked objects), overlapping scooters, pedestrians, and buses go with heavy track fragmentation (see the telemetry above).
 4. **Monocular camera motion assumption:** Because this clip is a roadside/moving camera view rather than a calibrated ego-vehicle dashcam with IMU/odometry, bounding-box height growth rate is only a **monocular TTC proxy** — not true metric distance or relative velocity.
 
@@ -101,4 +101,4 @@ python -m http.server -d web 8000
 ## Honest Limitations & Next Steps
 
 - **No calibrated ego-vehicle dashcam dataset yet:** Evaluating on a fixed, calibrated dashcam clip (e.g., Indian Driving Dataset / IDD) with ego-speed logs would allow TTC to be validated; metric TTC also needs range or calibrated depth.
-- **No fine-tuning yet:** Fine-tuning YOLOv8 on annotated Indian classes (`auto_rickshaw`, `two_wheeler`, `bus`, `pedestrian`, `traffic_sign`) is the natural next step — directly motivating careful dataset curation and QA.
+- **No fine-tuning or UVH-26 model benchmark yet:** Comparing/evaluating against IISc's released **[UVH-26 models](https://huggingface.co/iisc-aim/UVH-26)** (noting the domain shift from CCTV viewpoints in UVH-26 to street-level/dashcam video) on a hand-labeled slice is the natural next step.
